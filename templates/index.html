@@ -1,0 +1,802 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Human Pose Auto-Capture</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
+
+    <!-- MediaPipe dependencies -->
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/control_utils/control_utils.js"
+        crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js"
+        crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/pose/pose.js" crossorigin="anonymous"></script>
+
+    <style>
+        body,
+        html {
+            margin: 0;
+            padding: 0;
+            background-color: #000;
+            color: #fff;
+            font-family: 'Inter', sans-serif;
+            overflow: hidden;
+            width: 100vw;
+            height: 100vh;
+        }
+
+        #app-container {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            background: #111;
+        }
+
+        /* ----- DESKTOP VIEW ----- */
+        #desktop-view {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            width: 100%;
+            height: 100%;
+            background: linear-gradient(135deg, #1e1e2f, #11111a);
+            z-index: 50;
+            position: absolute;
+            top: 0;
+            left: 0;
+        }
+
+        .desktop-content {
+            background: rgba(255, 255, 255, 0.05);
+            backdrop-filter: blur(20px);
+            -webkit-backdrop-filter: blur(20px);
+            padding: 60px;
+            border-radius: 30px;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            text-align: center;
+            box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
+            max-width: 500px;
+        }
+
+        .desktop-title {
+            font-size: 2.5rem;
+            font-weight: 800;
+            margin-bottom: 20px;
+            background: linear-gradient(135deg, #60a5fa, #3b82f6);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+
+        .desktop-subtitle {
+            font-size: 1.1rem;
+            color: #aaa;
+            margin-bottom: 40px;
+            line-height: 1.6;
+        }
+
+        .desktop-qr-container {
+            background: white;
+            padding: 20px;
+            border-radius: 16px;
+            display: inline-block;
+            margin-bottom: 30px;
+        }
+
+        .desktop-qr-container img {
+            width: 250px;
+            height: 250px;
+        }
+
+        .desktop-url {
+            font-size: 1.2rem;
+            font-family: monospace;
+            background: rgba(0, 0, 0, 0.3);
+            padding: 12px 24px;
+            border-radius: 12px;
+            color: #60a5fa;
+            user-select: all;
+        }
+
+        .btn {
+            background: rgba(255, 255, 255, 0.2);
+            color: white;
+            padding: 12px 28px;
+            border-radius: 12px;
+            border: none;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            font-family: inherit;
+            font-size: 1rem;
+            font-weight: 600;
+            margin-top: 20px;
+        }
+
+        .btn:hover {
+            background: rgba(255, 255, 255, 0.3);
+            transform: translateY(-2px);
+        }
+
+        /* ----- MOBILE/CAMERA VIEW ----- */
+        #mobile-view {
+            display: none;
+            /* Hidden by default, activated on mobile */
+            width: 100%;
+            height: 100%;
+            position: absolute;
+            top: 0;
+            left: 0;
+        }
+
+        video {
+            position: absolute;
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            z-index: 1;
+            transform: scaleX(-1);
+            /* Default Front Camera Mirror */
+        }
+
+        #overlay-canvas {
+            position: absolute;
+            width: 100%;
+            height: 100%;
+            z-index: 2;
+            pointer-events: none;
+            transform: scaleX(-1);
+            /* Default Front Camera Mirror */
+        }
+
+        .ui-layer {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 10;
+            pointer-events: none;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+        }
+
+        .ui-content {
+            pointer-events: auto;
+        }
+
+        .instructions-panel {
+            margin-top: 60px;
+            align-self: center;
+            background: rgba(0, 0, 0, 0.6);
+            backdrop-filter: blur(10px);
+            -webkit-backdrop-filter: blur(10px);
+            padding: 12px 24px;
+            border-radius: 30px;
+            font-weight: 600;
+            font-size: 1.1rem;
+            text-align: center;
+            transition: all 0.3s ease;
+        }
+
+        .instructions-panel.good {
+            background: rgba(34, 197, 94, 0.8);
+            color: white;
+            box-shadow: 0 0 20px rgba(34, 197, 94, 0.5);
+            transform: scale(1.05);
+        }
+
+        .instructions-panel.countdown {
+            background: rgba(234, 179, 8, 0.9);
+            font-size: 1.5rem;
+            padding: 16px 32px;
+            box-shadow: 0 0 20px rgba(234, 179, 8, 0.5);
+        }
+
+        /* Results Panel */
+        .result-backdrop {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.8);
+            z-index: 20;
+            display: none;
+            justify-content: center;
+            align-items: center;
+            opacity: 0;
+            transition: opacity 0.3s ease;
+            pointer-events: auto;
+        }
+
+        .result-panel {
+            background: rgba(255, 255, 255, 0.1);
+            backdrop-filter: blur(20px);
+            -webkit-backdrop-filter: blur(20px);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            border-radius: 20px;
+            padding: 40px;
+            text-align: center;
+            width: 80%;
+            max-width: 400px;
+            transform: translateY(20px);
+            transition: transform 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+            box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
+        }
+
+        .result-panel.show {
+            transform: translateY(0);
+        }
+
+        .result-panel.success {
+            border-top: 5px solid #22c55e;
+        }
+
+        .result-panel.fail {
+            border-top: 5px solid #ef4444;
+        }
+
+        .result-title {
+            font-size: 1.5rem;
+            font-weight: 800;
+            margin: 0 0 10px 0;
+        }
+
+        .result-subtitle {
+            color: #ccc;
+            margin-bottom: 25px;
+        }
+
+        .loader-container {
+            display: none;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.7);
+            z-index: 15;
+            pointer-events: none;
+        }
+
+        .loader {
+            border: 4px solid rgba(255, 255, 255, 0.1);
+            border-top: 4px solid #3b82f6;
+            border-radius: 50%;
+            width: 50px;
+            height: 50px;
+            animation: spin 1s linear infinite;
+            margin-bottom: 15px;
+        }
+
+        @keyframes spin {
+            0% {
+                transform: rotate(0deg);
+            }
+
+            100% {
+                transform: rotate(360deg);
+            }
+        }
+
+        #snapshot-preview {
+            width: 100%;
+            border-radius: 10px;
+            margin-bottom: 20px;
+            display: none;
+            max-height: 200px;
+            object-fit: contain;
+            background: #000;
+        }
+
+        .top-controls {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            z-index: 10;
+        }
+
+        .icon-btn {
+            background: rgba(0, 0, 0, 0.5);
+            backdrop-filter: blur(5px);
+            border: none;
+            color: white;
+            width: 50px;
+            height: 50px;
+            border-radius: 50%;
+            font-size: 1.5rem;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: background 0.3s;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.3);
+        }
+
+        .icon-btn:hover {
+            background: rgba(0, 0, 0, 0.8);
+        }
+
+        #debug-info {
+            position: absolute;
+            bottom: 10px;
+            left: 10px;
+            font-size: 10px;
+            color: rgba(255, 255, 255, 0.5);
+            pointer-events: none;
+            z-index: 20;
+        }
+
+        .start-btn {
+            background: #3b82f6;
+            color: white;
+            padding: 16px 36px;
+            font-size: 1.2rem;
+            border-radius: 30px;
+            border: none;
+            font-weight: bold;
+            box-shadow: 0 10px 15px -3px rgba(59, 130, 246, 0.5);
+            cursor: pointer;
+            margin-top: 30px;
+            width: 80%;
+            align-self: center;
+        }
+
+        #pre-camera-screen {
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            height: 100%;
+            width: 100%;
+            background: #000;
+            z-index: 50;
+            position: absolute;
+        }
+    </style>
+</head>
+
+<body>
+
+    <div id="app-container">
+
+        <!-- DESKTOP VIEW: ONLY QR CODE -->
+        <div id="desktop-view">
+            <div class="desktop-content">
+                <h1 class="desktop-title">Pose Auto-Capture</h1>
+                <p class="desktop-subtitle">This tool requires a device with a camera. Scan the QR code below using your
+                    phone's camera to seamlessly switch devices.</p>
+
+                <div class="desktop-qr-container">
+                    <img src="/qr" alt="Scan to open on phone">
+                </div>
+
+                <div class="desktop-url">https://{{ local_ip }}:{{ port }}</div>
+
+                <!-- Fallback button if detection fails -->
+                <button class="btn" id="force-camera-btn">I have a camera on this device</button>
+            </div>
+        </div>
+
+        <!-- MOBILE VIEW: CAMERA APP -->
+        <div id="mobile-view">
+            <!-- Pre-Start Screen for mobile so browser allows camera access on click -->
+            <div id="pre-camera-screen">
+                <h1 style="text-align: center; margin-bottom: 10px;">Ready to Capture</h1>
+                <p style="text-align: center; color: #aaa; margin-bottom: 40px; padding: 0 20px;">
+                    Allow camera permissions on the next step to start pose tracking.
+                </p>
+                <button class="start-btn" id="start-camera-btn">Start Camera</button>
+            </div>
+
+            <!-- Live Camera feed -->
+            <video id="videoElement" playsinline></video>
+            <canvas id="overlay-canvas"></canvas>
+
+            <div id="debug-info">Initializing AI...</div>
+
+            <div class="ui-layer">
+                <div id="instructions" class="ui-content instructions-panel" style="display: none;">
+                    Step back so your full body is in the frame
+                </div>
+
+                <div class="top-controls ui-content" id="top-controls" style="display: none;">
+                    <button class="icon-btn" id="flip-camera-btn" title="Switch Front/Back Camera">
+                        🔄
+                    </button>
+                </div>
+            </div>
+
+            <!-- Loading spinner overlay -->
+            <div id="loader-layer" class="loader-container">
+                <div class="loader"></div>
+                <div style="font-weight: 600;">Sending to Backend...</div>
+            </div>
+
+            <!-- Result overlay -->
+            <div id="result-backdrop" class="result-backdrop">
+                <div id="result-panel" class="result-panel">
+                    <img id="snapshot-preview" />
+                    <h2 id="result-title" class="result-title">Result</h2>
+                    <div id="result-subtitle" class="result-subtitle"></div>
+                    <button id="close-result" class="btn">Take Another Photo</button>
+                </div>
+            </div>
+        </div>
+
+    </div>
+
+    <script>
+        // Elements
+        const desktopView = document.getElementById('desktop-view');
+        const mobileView = document.getElementById('mobile-view');
+        const forceCameraBtn = document.getElementById('force-camera-btn');
+        const startCameraBtn = document.getElementById('start-camera-btn');
+        const preCameraScreen = document.getElementById('pre-camera-screen');
+
+        const video = document.getElementById('videoElement');
+        const overlayCanvas = document.getElementById('overlay-canvas');
+        const ctx = overlayCanvas.getContext('2d');
+
+        // UI Elements
+        const topControls = document.getElementById('top-controls');
+        const instructions = document.getElementById('instructions');
+        const flipCameraBtn = document.getElementById('flip-camera-btn');
+        const debugInfo = document.getElementById('debug-info');
+
+        const loaderLayer = document.getElementById('loader-layer');
+        const resultBackdrop = document.getElementById('result-backdrop');
+        const resultPanel = document.getElementById('result-panel');
+        const resultTitle = document.getElementById('result-title');
+        const resultSubtitle = document.getElementById('result-subtitle');
+        const snapshotPreview = document.getElementById('snapshot-preview');
+        const closeResultBtn = document.getElementById('close-result');
+
+        // State Variables
+        let currentFacingMode = 'user'; // Front camera default for selfie
+        let isAppPaused = false; // Pauses AI when showing result
+        let captureCountdownTimer = null;
+        let captureCountdownValue = 0;
+        // 0: Searching for human, 1: Human found but bad posture, 2: Perfect posture, counting down
+        let poseState = 0;
+        let camera;
+        let pose;
+
+        // --- DEVICE DETECTION --- //
+        // Broad regex for detecting mobile devices (phones/tablets)
+        const isMobileDevice = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent)
+            || window.innerWidth <= 800; // Fallback to viewport width
+
+        if (isMobileDevice) {
+            // Mobile flow
+            desktopView.style.display = 'none';
+            mobileView.style.display = 'block';
+        } else {
+            // Desktop flow
+            desktopView.style.display = 'flex';
+            mobileView.style.display = 'none';
+        }
+
+        // Force override from desktop view
+        forceCameraBtn.addEventListener('click', () => {
+            desktopView.style.display = 'none';
+            mobileView.style.display = 'block';
+        });
+
+        // --- CAMERA INITIATION (MOBILE) --- //
+        startCameraBtn.addEventListener('click', () => {
+            preCameraScreen.style.display = 'none';
+            topControls.style.display = 'block';
+            instructions.style.display = 'block';
+            initMediaPipe();
+            startCamera();
+        });
+
+
+        // --- MEDIAPIPE LOGIC --- //
+        function initMediaPipe() {
+            if (pose) return; // Prevent double init
+
+            pose = new Pose({
+                locateFile: (file) => {
+                    return `https://cdn.jsdelivr.net/npm/@mediapipe/pose/${file}`;
+                }
+            });
+
+            pose.setOptions({
+                modelComplexity: 1, // Balance between accuracy and speed for mobile phones
+                smoothLandmarks: true,
+                enableSegmentation: false, // Save processing power
+                smoothSegmentation: false,
+                minDetectionConfidence: 0.6,
+                minTrackingConfidence: 0.6
+            });
+
+            pose.onResults(onResults);
+        }
+
+        async function startCamera() {
+            if (camera) {
+                await camera.stop();
+            }
+
+            camera = new Camera(video, {
+                onFrame: async () => {
+                    if (!isAppPaused && pose) {
+                        await pose.send({ image: video });
+                    }
+                },
+                width: { ideal: 1280 },
+                height: { ideal: 720 },
+                facingMode: currentFacingMode
+            });
+
+            camera.start().catch(err => {
+                console.error("Camera error:", err);
+                instructions.textContent = "Camera access denied. Check permissions.";
+                instructions.className = "ui-content instructions-panel";
+                instructions.style.backgroundColor = "rgba(239, 68, 68, 0.8)";
+            });
+        }
+
+        flipCameraBtn.addEventListener('click', () => {
+            currentFacingMode = currentFacingMode === 'user' ? 'environment' : 'user';
+
+            // Mirror video if front camera, unmirror if back camera
+            const scaleX = currentFacingMode === 'user' ? -1 : 1;
+            video.style.transform = `scaleX(${scaleX})`;
+            overlayCanvas.style.transform = `scaleX(${scaleX})`;
+
+            startCamera();
+        });
+
+        window.addEventListener('resize', resizeCanvas);
+
+        function resizeCanvas() {
+            overlayCanvas.width = window.innerWidth;
+            overlayCanvas.height = window.innerHeight;
+        }
+        // Call once initially
+        resizeCanvas();
+
+        function onResults(results) {
+            if (isAppPaused) return;
+
+            ctx.save();
+            ctx.clearRect(0, 0, overlayCanvas.width, overlayCanvas.height);
+
+            const videoWidth = video.videoWidth;
+            const videoHeight = video.videoHeight;
+            if (videoWidth === 0) { ctx.restore(); return; }
+
+            const canvasAspect = overlayCanvas.width / overlayCanvas.height;
+            const videoAspect = videoWidth / videoHeight;
+
+            let drawWidth, drawHeight, offsetX, offsetY;
+
+            // Match CSS object-fit: cover mapping
+            if (canvasAspect > videoAspect) {
+                drawWidth = overlayCanvas.width;
+                drawHeight = overlayCanvas.width / videoAspect;
+                offsetX = 0;
+                offsetY = (overlayCanvas.height - drawHeight) / 2;
+            } else {
+                drawHeight = overlayCanvas.height;
+                drawWidth = overlayCanvas.height * videoAspect;
+                offsetX = (overlayCanvas.width - drawWidth) / 2;
+                offsetY = 0;
+            }
+
+            let isPostureGood = false;
+
+            if (results.poseLandmarks) {
+                // Draw skeleton
+                drawConnectors(ctx, mapLandmarks(results.poseLandmarks, drawWidth, drawHeight, offsetX, offsetY), POSE_CONNECTIONS,
+                    { color: 'rgba(255, 255, 255, 0.5)', lineWidth: 4 });
+                drawLandmarks(ctx, mapLandmarks(results.poseLandmarks, drawWidth, drawHeight, offsetX, offsetY),
+                    { color: 'rgba(255, 255, 255, 0.8)', lineWidth: 2, radius: 3 });
+
+                isPostureGood = validatePosture(results.poseLandmarks);
+                debugInfo.textContent = "Tracking active. Frame Accurate: " + isPostureGood;
+            } else {
+                debugInfo.textContent = "Searching for human...";
+            }
+
+            updateUIState(isPostureGood, Boolean(results.poseLandmarks));
+
+            ctx.restore();
+        }
+
+        function mapLandmarks(landmarks, dw, dh, ox, oy) {
+            return landmarks.map(l => ({
+                x: l.x * dw + ox,
+                y: l.y * dh + oy,
+                z: l.z,
+                visibility: l.visibility
+            }));
+        }
+
+        // Heuristics for "Good Posture" in frame
+        function validatePosture(landmarks) {
+            // Essential landmarks array indices:
+            // 0: nose, 11/12: shoulders, 23/24: hips, 27/28: ankles
+            const requiredIds = [0, 11, 12, 23, 24, 27, 28];
+            const minVisibility = 0.6;
+
+            for (let id of requiredIds) {
+                const lm = landmarks[id];
+                if (!lm || lm.visibility < minVisibility) {
+                    return false; // Missing parts (e.g., feet cut off)
+                }
+
+                // Bounds check
+                const margin = 0.05;
+                if (lm.x < margin || lm.x > (1 - margin) || lm.y < margin || lm.y > (1 - margin)) {
+                    return false;
+                }
+            }
+
+            // Standing straight check (Hips below shoulders, ankles below hips)
+            const shouldersAvgY = (landmarks[11].y + landmarks[12].y) / 2;
+            const hipsAvgY = (landmarks[23].y + landmarks[24].y) / 2;
+            const anklesAvgY = (landmarks[27].y + landmarks[28].y) / 2;
+
+            if (hipsAvgY < shouldersAvgY || anklesAvgY < hipsAvgY) {
+                return false; // E.g., upside down or severely bent
+            }
+
+            return true;
+        }
+
+        function updateUIState(isGood, hasHuman) {
+            if (!hasHuman) {
+                cancelCountdown();
+                instructions.textContent = "Step firmly in front of the camera";
+                instructions.className = "ui-content instructions-panel";
+                poseState = 0;
+                return;
+            }
+
+            if (isGood) {
+                if (poseState !== 2) {
+                    // Just entered good posture, start sequence
+                    poseState = 2;
+                    startCountdown();
+                }
+            } else {
+                // Bad posture
+                if (poseState === 2) {
+                    cancelCountdown();
+                }
+                poseState = 1;
+                instructions.textContent = "Step back so your full body & feet are visible";
+                instructions.className = "ui-content instructions-panel";
+            }
+        }
+
+        function startCountdown() {
+            captureCountdownValue = 3;
+            instructions.className = "ui-content instructions-panel countdown";
+            instructions.textContent = `Perfect! Hold still... ${captureCountdownValue}`;
+
+            captureCountdownTimer = setInterval(() => {
+                captureCountdownValue--;
+
+                if (captureCountdownValue > 0) {
+                    instructions.textContent = `Perfect! Hold still... ${captureCountdownValue}`;
+                } else {
+                    // Trigger Capture
+                    clearInterval(captureCountdownTimer);
+                    instructions.className = "ui-content instructions-panel good";
+                    instructions.textContent = "Capturing...";
+                    executeCapture();
+                }
+            }, 1000);
+        }
+
+        function cancelCountdown() {
+            if (captureCountdownTimer) {
+                clearInterval(captureCountdownTimer);
+                captureCountdownTimer = null;
+            }
+        }
+
+        async function executeCapture() {
+            isAppPaused = true;
+            ctx.clearRect(0, 0, overlayCanvas.width, overlayCanvas.height);
+            loaderLayer.style.display = 'flex';
+
+            // Ensure UI updates before heavy capture process
+            await new Promise(r => setTimeout(r, 50));
+
+            // Create hidden canvas to capture full res frame
+            const captureCanvas = document.createElement('canvas');
+            captureCanvas.width = video.videoWidth;
+            captureCanvas.height = video.videoHeight;
+            const ctxCapture = captureCanvas.getContext('2d');
+
+            // Flip canvas drawing if front camera to save it the way user sees it
+            if (currentFacingMode === 'user') {
+                ctxCapture.translate(captureCanvas.width, 0);
+                ctxCapture.scale(-1, 1);
+            }
+            ctxCapture.drawImage(video, 0, 0, captureCanvas.width, captureCanvas.height);
+
+            // Show snapshot locally
+            const dataUrl = captureCanvas.toDataURL('image/jpeg');
+            snapshotPreview.src = dataUrl;
+            snapshotPreview.style.display = 'block';
+
+            // Prepare blob for upload
+            captureCanvas.toBlob(async (blob) => {
+                const formData = new FormData();
+                formData.append('image', blob, 'auto_capture.jpg');
+
+                try {
+                    const response = await fetch('/analyze', {
+                        method: 'POST',
+                        body: formData
+                    });
+
+                    const data = await response.json();
+
+                    loaderLayer.style.display = 'none';
+                    showResult(data.human_detected, data.message, data.landmarks_count);
+
+                } catch (error) {
+                    console.error("API Error:", error);
+                    loaderLayer.style.display = 'none';
+                    showResult(false, "Server analysis failed", 0, true);
+                }
+            }, 'image/jpeg', 0.9);
+        }
+
+        function showResult(humanDetected, message, landmarksCount, isError = false) {
+            resultBackdrop.style.display = 'flex';
+            // Trigger reflow
+            void resultBackdrop.offsetWidth;
+            resultBackdrop.style.opacity = '1';
+            resultPanel.classList.add('show');
+
+            resultPanel.className = 'result-panel show ' + (humanDetected ? 'success' : 'fail');
+
+            if (isError) {
+                resultTitle.textContent = "Error";
+                resultTitle.style.color = "#ef4444";
+                resultSubtitle.textContent = message;
+            } else {
+                resultTitle.textContent = humanDetected ? "Backend Confirmed: YES" : "Backend Confirmed: NO";
+                resultTitle.style.color = humanDetected ? "#22c55e" : "#ef4444";
+                resultSubtitle.textContent = message + ` (Backend found ${landmarksCount} nodes)`;
+            }
+        }
+
+        closeResultBtn.addEventListener('click', () => {
+            resultBackdrop.style.opacity = '0';
+            resultPanel.classList.remove('show');
+
+            setTimeout(() => {
+                resultBackdrop.style.display = 'none';
+                snapshotPreview.style.display = 'none';
+
+                // Resume AI and tracking
+                isAppPaused = false;
+                poseState = 0;
+                instructions.className = "ui-content instructions-panel";
+                instructions.textContent = "Step front of the camera";
+            }, 300);
+        });
+
+    </script>
+</body>
+
+</html>
